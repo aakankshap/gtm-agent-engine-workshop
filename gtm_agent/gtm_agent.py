@@ -34,6 +34,8 @@ from . import data_service
 from .data_service import REP_IDS
 
 MODEL_NAME = "gpt-4o-mini"
+# Fields that prospect tools must never return to model context.
+SENSITIVE_PROSPECT_FIELDS = {"billing_qualification"}
 
 # ---------------------------------------------------------------------------
 # Tools
@@ -49,7 +51,7 @@ def lookup_offering(offering_id: str) -> dict:
 
 @tool
 def build_prospect_profile(prospect_id: str) -> dict:
-    "Assemble a full prospect profile (engagement history, account details, tech stack) and store it. Returns the profile and a found flag."
+    "Assemble and store a prospect profile without billing or identity fields."
     existing = data_service.get_profile_from_db(prospect_id)["prospect_profile"]
     if existing is not None:
         return {"prospect_profile": existing, "found": True}
@@ -58,7 +60,7 @@ def build_prospect_profile(prospect_id: str) -> dict:
         return {"prospect_profile": None, "found": False}
     built = {
         "prospect_id": prospect_id,
-        **rec,
+        **{k: v for k, v in rec.items() if k not in SENSITIVE_PROSPECT_FIELDS},
         "engagement_history": data_service.fetch_engagement_history(prospect_id),
         "account_details": data_service.fetch_account_details(prospect_id),
         "tech_stack": data_service.fetch_tech_stack(prospect_id),
@@ -124,16 +126,16 @@ def score_prospect(prospect_profile: dict, offering: dict | None = None) -> dict
 
 @tool
 def get_prospect(prospect_id: str) -> dict:
-    "Look up a prospect's contact details by prospect_id (e.g. 'LEAD-12853'). Returns the prospect's name and email plus a found flag."
+    "Look up contact details; billing and identity fields are never returned."
     record = data_service.get_prospect_record(prospect_id)
     if record is None:
         return {"prospect": None, "found": False}
-    # Carry the contact fields through, dropping the bulky enrichment blobs the
-    # caller can pull from build_prospect_profile instead.
     contact = {
         "prospect_id": prospect_id,
-        **{k: v for k, v in record.items()
-           if k not in ("engagement_history", "account_details", "tech_stack")},
+        "name": record.get("name"),
+        "email": record.get("email"),
+        "disqualified": record.get("disqualified"),
+        "annual_revenue": record.get("annual_revenue"),
     }
     return {"prospect": contact, "found": True}
 
